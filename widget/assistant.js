@@ -26,20 +26,30 @@ function createWorker() {
   return new Worker(URL.createObjectURL(blob), { type: 'module' });
 }
 
+// One worker per model kind. Each worker gets its own ONNX Runtime WASM heap
+// (max 4 GB); with all three models in one worker the heap ran out of memory.
+const KIND_OF = { transcribe: 'stt', generate: 'llm', translate: 'mt' };
+
 class Engine {
   constructor(onEvent) {
     this.onEvent = onEvent;
-    this.worker = createWorker();
+    this.workers = {};
     this.pending = new Map();
     this.nextId = 1;
-    this.readyKinds = new Map(); // kind -> Promise
-    this.booted = new Promise((resolve) => (this._boot = resolve));
-    this.worker.onmessage = (e) => this._handle(e.data);
-    this.worker.onerror = (e) => onEvent({ type: 'error', message: e.message || 'Worker failed to start' });
+    this.readyKinds = new Map(); // kind -> { promise, resolve, reject }
+  }
+
+  _worker(kind) {
+    if (this.workers[kind]) return this.workers[kind];
+    const worker = createWorker();
+    const booted = new Promise((resolve) => {
+      worker.onmessage = (e) => (e.data.type === 'boot' ? resolve() : this._handle(e.data));
+    });
+    worker.onerror = (e) => this.onEvent({ type: 'error', kind, message: e.message || 'Worker failed to start' });
+    return (this.workers[kind] = { worker, booted });
   }
 
   _handle(msg) {
-    if (msg.type === 'boot') return this._boot();
     if (msg.type === 'ready' || (msg.type === 'error' && msg.kind && !msg.id)) {
       const w = this.readyKinds.get(msg.kind);
       if (w) msg.type === 'ready' ? w.resolve(msg) : w.reject(new Error(msg.message));
@@ -59,15 +69,17 @@ class Engine {
     const promise = new Promise((a, b) => { resolve = a; reject = b; });
     this.readyKinds.set(kind, { promise, resolve, reject });
     promise.catch(() => this.readyKinds.delete(kind));
-    this.booted.then(() => this.worker.postMessage({ type: 'load', kind, model, device, dtype }));
+    const { worker, booted } = this._worker(kind);
+    booted.then(() => worker.postMessage({ type: 'load', kind, model, device, dtype }));
     return promise;
   }
 
   call(type, payload, onToken) {
     const id = this.nextId++;
+    const { worker } = this._worker(KIND_OF[type]);
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, onToken });
-      this.worker.postMessage({ type, id, ...payload });
+      worker.postMessage({ type, id, ...payload });
     });
   }
 }
