@@ -29,7 +29,7 @@ Both run with [Transformers.js](https://github.com/huggingface/transformers.js) 
 
 ```html
 <script type="module"
-  src="https://thulasidharani.github.io/browser-voice-assistant/widget/assistant.js"
+  src="https://praveenk1102.github.io/browser-voice-assistant/widget/assistant.js"
   data-site-name="Your Site" data-language="auto"></script>
 ```
 
@@ -38,7 +38,7 @@ Attributes: `data-site-name`, `data-language` (`auto`, `english`, `tamil`), `dat
 Manual use:
 
 ```js
-import { mountAssistant } from 'https://thulasidharani.github.io/browser-voice-assistant/widget/assistant.js';
+import { mountAssistant } from 'https://praveenk1102.github.io/browser-voice-assistant/widget/assistant.js';
 const va = await mountAssistant({ siteName: 'My Shop', language: 'tamil' });
 va.ask('What are your opening hours?');
 ```
