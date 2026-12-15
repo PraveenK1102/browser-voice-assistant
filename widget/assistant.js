@@ -258,7 +258,7 @@ export async function mountAssistant(opts = {}) {
 
   const info = await detectDevice();
   const stored = JSON.parse(localStorage.getItem('va-models') || 'null');
-  let chosen = stored || defaultModels(info, cfg.language);
+  let chosen = stored && STT_MODELS[stored.stt] && LLM_MODELS[stored.llm] ? stored : defaultModels(info, cfg.language);
   const fill = (sel, table, cur) => {
     for (const [k, v] of Object.entries(table)) sel.add(new Option(`${v.label} · ~${v.approxMB[info.device]} MB`, k, false, k === cur));
   };
