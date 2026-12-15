@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaveri Sweets · In-browser voice assistant demo</title>
+<meta name="description" content="Kaveri Sweets is a sweet shop and bakery in Mylapore, Chennai. Demo of a private voice assistant that runs fully in your browser.">
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Tamil", sans-serif; color: #1d1b26; background: #fbf8f3; line-height: 1.55; }
+  header.hero { background: #5b3df5; color: #fff; padding: 48px 24px 40px; }
+  header.hero div, main, footer { max-width: 860px; margin: 0 auto; }
+  header.hero h1 { margin: 0 0 6px; font-size: 34px; }
+  nav { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 16px; }
+  nav a { color: #fff; opacity: .9; }
+  main { padding: 8px 24px 40px; }
+  section { margin: 28px 0; }
+  h2 { font-size: 22px; margin-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; max-width: 520px; }
+  td { padding: 6px 8px; border-bottom: 1px solid #e6e1d8; }
+  td:last-child { text-align: right; }
+  .demo { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 18px 22px; }
+  .demo code, pre { background: #f2effa; border-radius: 6px; }
+  pre { padding: 12px; overflow-x: auto; font-size: 13px; }
+  footer { padding: 24px; color: #777; font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div>
+    <h1>Kaveri Sweets</h1>
+    <p>Fresh South Indian sweets and snacks in Mylapore, Chennai, since 1987. காவேரி ஸ்வீட்ஸ்.</p>
+    <nav>
+      <a href="#menu">Menu</a>
+      <a href="#hours">Opening hours</a>
+      <a href="#order">Order online</a>
+      <a href="#contact">Contact us</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="demo">
+    <h2>About this demo</h2>
+    <p>This sample shop page has a voice assistant (the purple mic button, bottom right). It turns your speech into text with
+      <b>Whisper</b> and understands it with a small language model (<b>Qwen3</b>). Both run inside your browser.
+      Your voice never leaves your device and there is no server.</p>
+    <p><b>First visit:</b> the browser downloads the models from Hugging Face, about 0.9 GB on a computer with a graphics card
+      (speech model about 390 MB, language model about 545 MB) or about 0.8 GB on CPU-only devices.
+      Speech is downloaded when you first tap the mic, and the language model when you first ask something.
+      <b>Next visits:</b> the models load from your browser's cache, so it starts in seconds and works offline.</p>
+    <p>Try: <i>“What time do you open on Sunday?”</i>, <i>“How much is Mysore pak?”</i> or <i>“I want to place an order”</i>.
+      Tamil speech is transcribed, but this small language model understands Tamil poorly, so Tamil answers are not reliable yet.</p>
+    <p>Add it to any website with one line:</p>
+    <pre><code>&lt;script type="module" src="https://thulasidharani.github.io/browser-voice-assistant/widget/assistant.js"
+        data-site-name="Your Site" data-language="auto"&gt;&lt;/script&gt;</code></pre>
+  </section>
+
+  <section id="menu">
+    <h2>Menu</h2>
+    <table>
+      <tr><td>Mysore pak (250 g)</td><td>₹180</td></tr>
+      <tr><td>Kaju katli (250 g)</td><td>₹260</td></tr>
+      <tr><td>Adhirasam (6 pieces)</td><td>₹120</td></tr>
+      <tr><td>Ribbon pakoda (200 g)</td><td>₹90</td></tr>
+      <tr><td>Badam halwa (250 g)</td><td>₹240</td></tr>
+      <tr><td>Murukku (200 g)</td><td>₹80</td></tr>
+    </table>
+    <p>All sweets are made with pure ghee. Sugar-free Mysore pak is available on Saturdays only. We do not use eggs in any product.</p>
+  </section>
+
+  <section id="hours">
+    <h2>Opening hours</h2>
+    <p>Monday to Saturday: 8:00 AM to 9:30 PM. Sunday: 9:00 AM to 1:00 PM. Closed on Pongal day.</p>
+  </section>
+
+  <section id="order">
+    <h2>Order online</h2>
+    <p>Home delivery is free inside Mylapore and costs ₹40 elsewhere in Chennai. Orders above ₹1,500 for weddings and festivals need one day's notice.
+      We ship dry sweets across India by courier in 3 to 5 days.</p>
+  </section>
+
+  <section id="contact">
+    <h2>Contact us</h2>
+    <p>Kaveri Sweets, 12 North Mada Street, Mylapore, Chennai 600004. Phone: +91 44 0000 0000 (sample number). WhatsApp orders are welcome.</p>
+  </section>
+</main>
+
+<footer>Kaveri Sweets is a made-up shop used to demo the assistant. Models: Whisper (OpenAI) and Qwen3 (Alibaba), run with Transformers.js.</footer>
+
+<script type="module" src="./widget/assistant.js" data-site-name="Kaveri Sweets" data-language="auto" data-open></script>
+</body>
+</html>
