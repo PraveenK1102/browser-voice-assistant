@@ -124,10 +124,10 @@ function readPage(maxChars = 2500) {
 }
 
 function buildSystemPrompt(siteName, page) {
-  const linkList = page.links.map((l, i) => `${i + 1}. ${l.label}`).join('\n') || '(none)';
+  const linkList = page.links.map((l) => `- ${l.label}`).join('\n') || '(none)';
   return [
     `You are the voice assistant of the website "${siteName}". Answer the visitor's question using only the website information below. If it is not there, say you are not sure. Answer in the visitor's language (English or Tamil), in one or two short sentences.`,
-    `Begin every reply with a tag: [ANSWER], or [GO n] to open link n, or [CONTACT] if they want a human.`,
+    `Begin every reply with a tag: [ANSWER], or [GO: link name] to open one of the links below, or [CONTACT] if they want a human.`,
     ``,
     `# Website information`,
     `Title: ${page.title}`,
@@ -145,7 +145,7 @@ function fewShot(siteName, page) {
   if (page.links[0]) {
     shots.push(
       { role: 'user', content: `Take me to the ${page.links[0].label} page` },
-      { role: 'assistant', content: `[GO 1] Opening ${page.links[0].label}.` },
+      { role: 'assistant', content: `[GO: ${page.links[0].label}] Opening ${page.links[0].label}.` },
     );
   }
   shots.push(
@@ -155,14 +155,24 @@ function fewShot(siteName, page) {
   return shots;
 }
 
+// Match the model's link name (or number) to a real link on the page.
+function findLink(name, links) {
+  const n = name.trim().toLowerCase();
+  if (!n) return null;
+  if (/^\d+$/.test(n)) return links[Number(n) - 1] || null;
+  return links.find((l) => l.label.toLowerCase() === n)
+    || links.find((l) => l.label.toLowerCase().includes(n) || n.includes(l.label.toLowerCase()))
+    || null;
+}
+
 function parseReply(raw, links) {
   let text = raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   let intent = 'answer';
   let link = null;
-  const m = text.match(/^\s*\[(ANSWER|GO\s*(\d+)|CONTACT)\]\s*/i);
+  const m = text.match(/^\s*\[(ANSWER|GO:?\s*([^\]]*)|CONTACT)\]\s*/i);
   if (m) {
     text = text.slice(m[0].length);
-    if (m[2]) { intent = 'navigate'; link = links[Number(m[2]) - 1] || null; }
+    if (m[2] !== undefined) { intent = 'navigate'; link = findLink(m[2], links); }
     else if (/contact/i.test(m[1])) intent = 'contact';
   }
   return { intent, link, text: text.trim() };
@@ -451,7 +461,13 @@ export async function mountAssistant(opts = {}) {
   navigator.storage?.persist?.().catch(() => {});
 
   if (cfg.open) toggle(true);
-  return { ask, open: () => toggle(true), close: () => toggle(false), info };
+  // Transcribe raw 16 kHz mono audio (Float32Array) without the mic, e.g. for testing.
+  async function transcribe(audio, language = langSel.value) {
+    await ensure('stt');
+    return engine.call('transcribe', { audio, language: LANGS[language]?.whisper ?? language });
+  }
+
+  return { ask, transcribe, open: () => toggle(true), close: () => toggle(false), info };
 }
 
 // Auto-mount when included with a <script data-site-name=...> tag.
@@ -459,12 +475,12 @@ const tag = [...document.querySelectorAll('script[type="module"][src]')].find(
   (s) => new URL(s.src, location.href).href === import.meta.url,
 );
 if (tag && !tag.hasAttribute('data-manual')) {
-  const go = () => mountAssistant({
+  const go = async () => (window.voiceAssistant = await mountAssistant({
     siteName: tag.dataset.siteName,
     language: tag.dataset.language,
     accent: tag.dataset.accent,
     greeting: tag.dataset.greeting,
     open: tag.hasAttribute('data-open'),
-  });
+  }));
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
 }

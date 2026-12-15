@@ -35,6 +35,8 @@ Both run with [Transformers.js](https://github.com/huggingface/transformers.js) 
 
 Attributes: `data-site-name`, `data-language` (`auto`, `english`, `tamil`), `data-accent` (CSS color), `data-greeting`, `data-open`, `data-manual` (don't auto-mount).
 
+The auto-mounted widget is available as `window.voiceAssistant` (`ask(text)`, `transcribe(float32Audio16k)`, `open()`, `close()`).
+
 Manual use:
 
 ```js
