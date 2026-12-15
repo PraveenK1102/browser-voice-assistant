@@ -31,6 +31,17 @@ export const LLM_MODELS = {
   // Transformers.js 4.3.2 on WebGPU during testing, so they are not offered yet.
 };
 
+// Translation for Tamil questions/answers (the small LLM can't write Tamil well).
+// Loaded only when a visitor actually uses Tamil.
+export const MT_MODEL = {
+  id: 'Xenova/nllb-200-distilled-600M',
+  label: 'NLLB-200 600M translator (Tamil ⇄ English)',
+  approxMB: 850,
+  device: 'wasm',
+  dtype: 'q8',
+  codes: { english: 'eng_Latn', tamil: 'tam_Taml' },
+};
+
 export function dtypeFor(kind, device, shaderF16 = false) {
   if (kind === 'stt') {
     return device === 'webgpu'

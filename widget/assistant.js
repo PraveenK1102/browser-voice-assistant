@@ -8,7 +8,7 @@
 //   import { mountAssistant } from '.../widget/assistant.js';
 //   mountAssistant({ siteName: 'My Shop' });
 
-import { STT_MODELS, LLM_MODELS, dtypeFor, detectDevice, defaultModels } from './models.js';
+import { STT_MODELS, LLM_MODELS, MT_MODEL, dtypeFor, detectDevice, defaultModels } from './models.js';
 
 const LANGS = {
   auto: { label: 'Auto (English / தமிழ்)', whisper: 'auto' },
@@ -206,7 +206,7 @@ select { flex: 1; padding: 6px; border-radius: 8px; border: 1px solid #ccc; font
 .me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
 .bot { align-self: flex-start; background: #f1f1f4; border-bottom-left-radius: 4px; }
 .meta { font-size: 11px; color: #888; margin-top: 2px; }
-.msg a.go { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 8px; background: #fff; color: var(--accent); text-decoration: none; border: 1px solid var(--accent); }
+.msg a.go { display: table; clear: both; margin-top: 6px; padding: 4px 10px; border-radius: 8px; background: #fff; color: var(--accent); text-decoration: none; border: 1px solid var(--accent); }
 .hint { color: #777; font-size: 13px; text-align: center; margin: auto 0; }
 form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #eee; }
 input { flex: 1; padding: 9px 11px; border-radius: 10px; border: 1px solid #ccc; font-size: 14px; color: inherit; background: #fff; }
@@ -292,11 +292,11 @@ export async function mountAssistant(opts = {}) {
   }
 
   // Progress per kind: aggregate file progress events into one bar.
-  const files = { stt: {}, llm: {} };
+  const files = { stt: {}, llm: {}, mt: {} };
   let loadingKind = null;
   const engine = new Engine((m) => {
     if (m.type === 'progress' && m.kind) {
-      const kindName = m.kind === 'stt' ? 'speech model' : 'language model';
+      const kindName = { stt: 'speech model', llm: 'language model', mt: 'Tamil translator' }[m.kind];
       // progress_total can over-estimate the size, so sum the per-file progress instead.
       if (m.status === 'progress' && m.file) {
         files[m.kind][m.file] = { loaded: m.loaded, total: m.total };
@@ -310,7 +310,7 @@ export async function mountAssistant(opts = {}) {
       }
     } else if (m.type === 'ready') {
       showProgress(null);
-      setStatus(`${m.kind === 'stt' ? 'Speech' : 'Language'} model ready (${m.device}).`);
+      setStatus(`${{ stt: 'Speech model', llm: 'Language model', mt: 'Tamil translator' }[m.kind]} ready (${m.device}).`);
       refreshUsage();
     } else if (m.type === 'fallback') {
       setStatus('Graphics card could not run the model, switching to CPU (slower)…');
@@ -321,6 +321,10 @@ export async function mountAssistant(opts = {}) {
   });
 
   function ensure(kind) {
+    if (kind === 'mt') {
+      setStatus('Preparing Tamil translator…');
+      return engine.load('mt', MT_MODEL.id, MT_MODEL.device, MT_MODEL.dtype);
+    }
     const key = kind === 'stt' ? chosen.stt : chosen.llm;
     const table = kind === 'stt' ? STT_MODELS : LLM_MODELS;
     loadingKind = kind;
@@ -347,12 +351,25 @@ export async function mountAssistant(opts = {}) {
   let busy = false;
   const history = [];
 
-  async function ask(question) {
-    if (!question) return;
+  const TAMIL_RE = /[\u0B80-\u0BFF]/;
+  const translate = async (text, from, to) => {
+    await ensure('mt'); // lazy: only downloaded the first time someone uses Tamil
+    setStatus(from === 'tamil' ? 'Translating your question…' : 'Translating the answer to Tamil…');
+    const res = await engine.call('translate', { text, src: MT_MODEL.codes[from], tgt: MT_MODEL.codes[to] });
+    return res.text;
+  };
+
+  // question: English text for the LLM. original/lang: what the visitor actually said.
+  async function ask(question, { original = null, lang = null } = {}) {
+    if (!question && !original) return;
     busy = true; micBtn.disabled = true;
-    addMsg('me', question);
+    if (!lang) lang = TAMIL_RE.test(question) ? 'tamil' : 'english';
+    if (lang === 'tamil' && !original) original = question;
+    const meBubble = addMsg('me', original || question);
     const bubble = addMsg('bot', '…');
     try {
+      if (lang === 'tamil' && (!question || TAMIL_RE.test(question))) question = await translate(original, 'tamil', 'english');
+      if (lang === 'tamil') addMeta(meBubble, `English: ${question}`);
       await ensure('llm'); // lazy: the LLM downloads only when first needed
       setStatus('Thinking…');
       const page = readPage();
@@ -373,14 +390,21 @@ export async function mountAssistant(opts = {}) {
         log.scrollTop = log.scrollHeight;
       });
       const reply = parseReply(res.text || raw, page.links);
+      let ms = res.ms;
       bubble.textContent = reply.text || '(no answer)';
+      if (lang === 'tamil' && reply.text) {
+        const t0 = performance.now();
+        const tamil = await translate(reply.text, 'english', 'tamil');
+        ms += performance.now() - t0;
+        bubble.textContent = tamil;
+        addMeta(bubble, `English: ${reply.text}`);
+      }
       if (reply.intent === 'navigate' && reply.link) {
         const a = document.createElement('a');
         a.className = 'go'; a.href = reply.link.href; a.textContent = `Open “${reply.link.label}” →`;
-        bubble.appendChild(document.createElement('br'));
         bubble.appendChild(a);
       }
-      addMeta(bubble, `intent: ${reply.intent} · ${(res.ms / 1000).toFixed(1)}s on your device`);
+      addMeta(bubble, `intent: ${reply.intent} · ${(ms / 1000).toFixed(1)}s on your device`);
       history.push({ role: 'user', content: question }, { role: 'assistant', content: reply.text });
       setStatus('');
     } catch (err) {
@@ -418,9 +442,9 @@ export async function mountAssistant(opts = {}) {
       setStatus('Transcribing…');
       const res = await engine.call('transcribe', { audio, language: LANGS[langSel.value].whisper });
       busy = false; micBtn.disabled = false;
-      if (!res.text) { setStatus('I did not catch that. Try again?'); return; }
-      setStatus(`Heard you in ${(res.ms / 1000).toFixed(1)}s.`);
-      await ask(res.text);
+      if (!res.text && !res.original) { setStatus('I did not catch that. Try again?'); return; }
+      setStatus(`Heard you (${res.lang}) in ${(res.ms / 1000).toFixed(1)}s.`);
+      await ask(res.text, { original: res.lang === 'tamil' ? res.original : null, lang: res.lang });
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {

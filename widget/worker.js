@@ -7,18 +7,19 @@
 
 import { TJS_URL } from './models.js';
 
-const { pipeline, TextStreamer, env } = await import(TJS_URL);
+const { pipeline, TextStreamer, Tensor, env } = await import(TJS_URL);
 
 env.allowLocalModels = false;
 env.useBrowserCache = true; // models are kept in Cache API ("transformers-cache")
 
-const pipes = { stt: null, llm: null };
-const loading = { stt: null, llm: null };
+const pipes = { stt: null, llm: null, mt: null };
+const loading = { stt: null, llm: null, mt: null };
+const TASKS = { stt: 'automatic-speech-recognition', llm: 'text-generation', mt: 'translation' };
 
 async function load(kind, model, device, dtype) {
   if (pipes[kind]) return pipes[kind];
   if (loading[kind]) return loading[kind];
-  const task = kind === 'stt' ? 'automatic-speech-recognition' : 'text-generation';
+  const task = TASKS[kind];
   const tryLoad = (dev) =>
     pipeline(task, model, {
       device: dev,
@@ -35,7 +36,7 @@ async function load(kind, model, device, dtype) {
       // WebGPU failed (driver, memory...). Fall back to WASM on the CPU.
       self.postMessage({ type: 'fallback', kind, reason: String(err?.message ?? err) });
       usedDevice = 'wasm';
-      dtype = kind === 'stt' ? { encoder_model: 'q8', decoder_model_merged: 'q8' } : 'q8';
+      dtype = kind === 'stt' ? { encoder_model: 'q8', decoder_model_merged: 'q8' } : 'q8'; // llm and mt
       p = await tryLoad('wasm');
     }
     pipes[kind] = p;
@@ -49,13 +50,38 @@ async function load(kind, model, device, dtype) {
   }
 }
 
+// Whisper picks a language from its first decoder step. Transformers.js does not
+// expose this, so read the logits for <|en|> and <|ta|> ourselves.
+async function detectLanguage(audio) {
+  const asr = pipes.stt;
+  const gc = asr.model.generation_config;
+  const { input_features } = await asr.processor(audio.subarray(0, 16000 * 30));
+  const sot = new Tensor('int64', BigInt64Array.from([BigInt(gc.decoder_start_token_id)]), [1, 1]);
+  const { logits } = await asr.model({ input_features, decoder_input_ids: sot });
+  const V = logits.dims.at(-1);
+  const off = logits.data.length - V;
+  const score = (tok) => Number(logits.data[off + gc.lang_to_id[tok]]);
+  return score('<|ta|>') > score('<|en|>') ? 'tamil' : 'english';
+}
+
 async function transcribe({ id, audio, language }) {
   const asr = pipes.stt;
-  const opts = { task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 };
-  if (language && language !== 'auto') opts.language = language;
   const t0 = performance.now();
-  const out = await asr(audio, opts);
-  self.postMessage({ type: 'result', id, text: (out.text ?? '').trim(), ms: Math.round(performance.now() - t0) });
+  const lang = language && language !== 'auto' ? language : await detectLanguage(audio);
+  const base = { chunk_length_s: 30, stride_length_s: 5, language: lang };
+  const original = ((await asr(audio, { ...base, task: 'transcribe' })).text ?? '').trim();
+  let english = original;
+  if (lang !== 'english') {
+    // Whisper's own speech translation gives the English version for the LLM.
+    english = ((await asr(audio, { ...base, task: 'translate' })).text ?? '').trim();
+  }
+  self.postMessage({ type: 'result', id, lang, original, text: english, ms: Math.round(performance.now() - t0) });
+}
+
+async function translate({ id, text, src, tgt }) {
+  const t0 = performance.now();
+  const out = await pipes.mt(text, { src_lang: src, tgt_lang: tgt, max_new_tokens: 256 });
+  self.postMessage({ type: 'result', id, text: out[0].translation_text, ms: Math.round(performance.now() - t0) });
 }
 
 async function generate({ id, messages, chatKwargs, maxNewTokens }) {
@@ -87,6 +113,7 @@ self.onmessage = async (e) => {
     if (msg.type === 'load') await load(msg.kind, msg.model, msg.device, msg.dtype);
     else if (msg.type === 'transcribe') await transcribe(msg);
     else if (msg.type === 'generate') await generate(msg);
+    else if (msg.type === 'translate') await translate(msg);
   } catch (err) {
     self.postMessage({ type: 'error', id: msg.id, kind: msg.kind, message: String(err?.message ?? err) });
   }
